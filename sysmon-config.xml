@@ -1,0 +1,27 @@
+<!-- Trimmed Sysmon config for the Larkspur lab. For full coverage use the
+     SwiftOnSecurity config (acknowledge the source in your video). -->
+<Sysmon schemaversion="4.90">
+  <EventFiltering>
+    <!-- Process creation: feeds D1 (PowerShell) and general execution -->
+    <RuleGroup name="proc-create" groupRelation="or">
+      <ProcessCreate onmatch="include">
+        <Image condition="image">powershell.exe</Image>
+        <Image condition="image">cmd.exe</Image>
+        <Image condition="image">wscript.exe</Image>
+        <Image condition="image">cscript.exe</Image>
+      </ProcessCreate>
+    </RuleGroup>
+    <!-- Registry: feeds D5b (Run-key persistence) -->
+    <RuleGroup name="reg-persist" groupRelation="or">
+      <RegistryEvent onmatch="include">
+        <TargetObject condition="contains">CurrentVersion\Run</TargetObject>
+      </RegistryEvent>
+    </RuleGroup>
+    <!-- Network connections from script hosts -->
+    <RuleGroup name="net" groupRelation="or">
+      <NetworkConnect onmatch="include">
+        <Image condition="image">powershell.exe</Image>
+      </NetworkConnect>
+    </RuleGroup>
+  </EventFiltering>
+</Sysmon>

@@ -1,0 +1,80 @@
+<!--
+  Larkspur Retail Group - custom detection content
+  Six detections mapped to the simulated breach techniques in attack-sim/.
+  Wazuh ships ~5000 base rules; these tune/extend for the assessment scenario.
+  Rule IDs 100100+ are in the user-reserved range.
+-->
+<group name="larkspur,attack_sim,">
+
+  <!-- D1: Windows encoded / download-cradle PowerShell  | ATT&CK T1059.001 -->
+  <rule id="100100" level="12">
+    <if_group>windows</if_group>
+    <field name="win.eventdata.commandLine" type="pcre2">(?i)(-enc(odedcommand)?\s|frombase64string|downloadstring|iex\s*\(|invoke-webrequest.*-outfile|-nop\s+-w\s+hidden)</field>
+    <description>Suspicious PowerShell: encoded command or download cradle on $(win.system.computer)</description>
+    <mitre><id>T1059.001</id></mitre>
+    <group>credential_access,execution,</group>
+  </rule>
+
+  <!-- D2: Linux access to credential stores  | ATT&CK T1003.008 -->
+  <rule id="100110" level="12">
+    <if_group>audit</if_group>
+    <field name="audit.file.name" type="pcre2">/etc/shadow|/etc/gshadow</field>
+    <field name="audit.key">cred_access</field>
+    <description>Credential access: read of $(audit.file.name) by uid $(audit.uid)</description>
+    <mitre><id>T1003.008</id></mitre>
+    <group>credential_access,</group>
+  </rule>
+
+  <!-- D3: SSH brute force then success (correlation)  | ATT&CK T1110 -->
+  <rule id="100120" level="10" frequency="6" timeframe="120">
+    <if_matched_sid>5710</if_matched_sid>   <!-- sshd: failed login -->
+    <same_source_ip />
+    <description>SSH brute force: 6+ failed logins from $(srcip) in 120s</description>
+    <mitre><id>T1110.001</id></mitre>
+  </rule>
+  <rule id="100121" level="13">
+    <if_matched_sid>100120</if_matched_sid>
+    <if_sid>5715</if_sid>                    <!-- sshd: successful login -->
+    <same_source_ip />
+    <description>SSH brute force SUCCEEDED from $(srcip) - likely credential compromise</description>
+    <mitre><id>T1110.001</id></mitre>
+  </rule>
+
+  <!-- D4: Linux privilege escalation via sudoers / unexpected sudo  | T1548.003 -->
+  <rule id="100130" level="12">
+    <if_group>audit</if_group>
+    <field name="audit.file.name" type="pcre2">/etc/sudoers|/etc/sudoers\.d/</field>
+    <field name="audit.key">priv_change</field>
+    <description>Privilege change: modification of sudoers ($(audit.file.name)) by uid $(audit.uid)</description>
+    <mitre><id>T1548.003</id></mitre>
+    <group>privilege_escalation,</group>
+  </rule>
+
+  <!-- D5: Persistence - new cron / systemd unit / Windows Run key  | T1053,T1547 -->
+  <rule id="100140" level="11">
+    <if_group>audit</if_group>
+    <field name="audit.file.name" type="pcre2">/etc/cron|/var/spool/cron|/etc/systemd/system/.*\.service</field>
+    <field name="audit.key">persistence</field>
+    <description>Persistence: scheduled task / service file written ($(audit.file.name))</description>
+    <mitre><id>T1053.003</id></mitre>
+    <group>persistence,</group>
+  </rule>
+  <rule id="100141" level="11">
+    <if_group>windows</if_group>
+    <field name="win.eventdata.targetObject" type="pcre2">(?i)\\CurrentVersion\\Run|\\CurrentVersion\\RunOnce</field>
+    <description>Persistence: Windows Run-key registry modification on $(win.system.computer)</description>
+    <mitre><id>T1547.001</id></mitre>
+    <group>persistence,</group>
+  </rule>
+
+  <!-- D6: Web/service process spawning a shell (lateral / exec)  | T1059 -->
+  <rule id="100150" level="12">
+    <if_group>audit</if_group>
+    <field name="audit.exe" type="pcre2">/(bash|sh|dash|nc|ncat)$</field>
+    <field name="audit.ppid.exe" type="pcre2">/(nginx|apache2|httpd|php-fpm)$</field>
+    <description>Suspicious child shell spawned by web service ($(audit.ppid.exe) -> $(audit.exe))</description>
+    <mitre><id>T1059.004</id></mitre>
+    <group>execution,lateral_movement,</group>
+  </rule>
+
+</group>

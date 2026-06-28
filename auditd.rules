@@ -1,0 +1,26 @@
+## Larkspur auditd ruleset - keys align with detections in local_rules.xml
+-D
+-b 8192
+-f 1
+
+## Credential access (D2)  -> key cred_access
+-w /etc/shadow  -p wra -k cred_access
+-w /etc/gshadow -p wra -k cred_access
+-w /etc/passwd  -p wa  -k cred_access
+
+## Privilege change (D4)   -> key priv_change
+-w /etc/sudoers   -p wa -k priv_change
+-w /etc/sudoers.d -p wa -k priv_change
+
+## Persistence (D5)        -> key persistence
+-w /etc/cron.d        -p wa -k persistence
+-w /etc/crontab       -p wa -k persistence
+-w /var/spool/cron    -p wa -k persistence
+-w /etc/systemd/system -p wa -k persistence
+
+## Process execution evidence (D6 + general) -> execve syscalls
+-a always,exit -F arch=b64 -S execve -k exec
+-a always,exit -F arch=b32 -S execve -k exec
+
+## Make config immutable last (uncomment in production)
+# -e 2

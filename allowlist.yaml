@@ -1,0 +1,21 @@
+# The ONLY remediation actions the AI service may request.
+# Each maps 1:1 to a PREDEFINED Wazuh active-response <command> (see ossec.conf).
+# The LLM cannot add, alter, or parameterise beyond what is declared here.
+actions:
+  disable-account:
+    description: Lock a compromised local account (auto-rollback after AR timeout).
+    min_confidence: 0.85
+    allowed_severities: [high, critical]
+    reversible: true
+
+  isolate-host:
+    description: Firewall-isolate the endpoint, allow manager only (auto-rollback).
+    min_confidence: 0.90
+    allowed_severities: [critical]
+    reversible: true
+
+  kill-process:
+    description: Terminate a flagged malicious process by PID from the alert.
+    min_confidence: 0.85
+    allowed_severities: [high, critical]
+    reversible: false   # not reversible -> requires higher bar; never auto on its own

@@ -1,0 +1,6 @@
+<!-- Place custom decoders here if you add bespoke log formats.
+     The detections above rely on Wazuh's built-in sshd, windows-eventchannel
+     and auditd decoders, so this file is intentionally minimal. -->
+<decoder name="larkspur-placeholder">
+  <prematch>larkspur-no-op</prematch>
+</decoder>
