@@ -1,0 +1,5 @@
+.env
+certs/
+*.pem
+*.key
+ai-automation/__pycache__/

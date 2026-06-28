@@ -1,0 +1,126 @@
+# =============================================================================
+# Larkspur Retail Group - Endpoint Security Lab (container-native, no local VMs)
+# Single-host Docker Compose stack:
+#   - Wazuh indexer + manager + dashboard  (SIEM)
+#   - Linux endpoint container             (agent + FIM + command/log telemetry)
+#   - AI automation service                (Claude-based triage + allowlisted remediation)
+#
+# Windows endpoint is added as a Wazuh AGENT on a cloud Windows host
+# (see endpoints/windows/README.md). It does not run as a Linux container.
+# =============================================================================
+
+name: endpoint-security-lab
+
+services:
+  # ----------------------------------------------------------------- SIEM core
+  wazuh-indexer:
+    image: wazuh/wazuh-indexer:4.9.0
+    hostname: wazuh-indexer
+    restart: always
+    environment:
+      - "OPENSEARCH_JAVA_OPTS=-Xms1g -Xmx1g"
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+      nofile: { soft: 65536, hard: 65536 }
+    volumes:
+      - indexer-data:/var/lib/wazuh-indexer
+      - ./certs/wazuh-indexer.pem:/usr/share/wazuh-indexer/certs/wazuh-indexer.pem
+      - ./certs/wazuh-indexer-key.pem:/usr/share/wazuh-indexer/certs/wazuh-indexer-key.pem
+      - ./certs/admin.pem:/usr/share/wazuh-indexer/certs/admin.pem
+      - ./certs/admin-key.pem:/usr/share/wazuh-indexer/certs/admin-key.pem
+      - ./certs/root-ca.pem:/usr/share/wazuh-indexer/certs/root-ca.pem
+    networks: [lab-net]
+
+  wazuh-manager:
+    image: wazuh/wazuh-manager:4.9.0
+    hostname: wazuh-manager
+    restart: always
+    depends_on: [wazuh-indexer]
+    environment:
+      - INDEXER_URL=https://wazuh-indexer:9200
+      - INDEXER_USERNAME=admin
+      - INDEXER_PASSWORD=${INDEXER_PASSWORD}
+      - API_USERNAME=${API_USERNAME}
+      - API_PASSWORD=${API_PASSWORD}
+    ulimits:
+      memlock: { soft: -1, hard: -1 }
+      nofile: { soft: 655360, hard: 655360 }
+    ports:
+      - "1514:1514"     # agent enrollment / events
+      - "1515:1515"     # agent registration
+      - "55000:55000"   # Wazuh REST API (used by the AI service)
+    volumes:
+      - manager-data:/var/ossec/data
+      # custom detection content + active-response config:
+      - ./wazuh/config/rules/local_rules.xml:/var/ossec/etc/rules/local_rules.xml
+      - ./wazuh/config/rules/local_decoder.xml:/var/ossec/etc/decoders/local_decoder.xml
+      - ./wazuh/config/manager/ossec.conf:/wazuh-config-mount/etc/ossec.conf
+      # allowlisted remediation scripts run by the manager (active response):
+      - ./wazuh/config/manager/ar-disable-account.sh:/var/ossec/active-response/bin/ar-disable-account.sh
+      - ./wazuh/config/manager/ar-isolate-host.sh:/var/ossec/active-response/bin/ar-isolate-host.sh
+    networks: [lab-net]
+
+  wazuh-dashboard:
+    image: wazuh/wazuh-dashboard:4.9.0
+    hostname: wazuh-dashboard
+    restart: always
+    depends_on: [wazuh-indexer]
+    environment:
+      - INDEXER_USERNAME=admin
+      - INDEXER_PASSWORD=${INDEXER_PASSWORD}
+      - WAZUH_API_URL=https://wazuh-manager
+      - API_USERNAME=${API_USERNAME}
+      - API_PASSWORD=${API_PASSWORD}
+    ports:
+      - "443:5601"      # https://localhost  -> SIEM UI
+    volumes:
+      - ./certs/wazuh-dashboard.pem:/usr/share/wazuh-dashboard/certs/wazuh-dashboard.pem
+      - ./certs/wazuh-dashboard-key.pem:/usr/share/wazuh-dashboard/certs/wazuh-dashboard-key.pem
+      - ./certs/root-ca.pem:/usr/share/wazuh-dashboard/certs/root-ca.pem
+    networks: [lab-net]
+
+  # ------------------------------------------------------------ Linux endpoint
+  linux-endpoint:
+    build: ./endpoints/linux
+    hostname: larkspur-linux01
+    restart: always
+    depends_on: [wazuh-manager]
+    environment:
+      - WAZUH_MANAGER=wazuh-manager
+      - WAZUH_AGENT_NAME=larkspur-linux01
+    # cap_add only what the agent needs; NOT privileged.
+    cap_add: [AUDIT_READ]
+    networks: [lab-net]
+
+  # ----------------------------------------------------- AI automation / SOAR
+  ai-automation:
+    build: ./ai-automation
+    hostname: ai-soar
+    restart: always
+    depends_on: [wazuh-manager]
+    environment:
+      - WAZUH_API_URL=https://wazuh-manager:55000
+      - WAZUH_API_USER=${API_USERNAME}
+      - WAZUH_API_PASSWORD=${API_PASSWORD}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - MIN_SEVERITY=10            # only triage alerts at/above this Wazuh level
+      - AUTO_REMEDIATE=true        # set false for human-in-the-loop only
+      - DRY_RUN=false
+    read_only: true                # container FS is read-only (hardening)
+    tmpfs:
+      - /tmp
+    volumes:
+      - ai-audit:/audit            # append-only audit trail of every AI decision
+    ports:
+      - "8080:8080"                # FastAPI health + manual triage endpoint
+    networks: [lab-net]
+
+networks:
+  lab-net:
+    driver: bridge
+    # isolated bridge; no host services published except the SIEM UI + API.
+
+volumes:
+  indexer-data:
+  manager-data:
+  ai-audit:
